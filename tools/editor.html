@@ -22,6 +22,12 @@ button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visib
 .workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(14rem,17rem);gap:1rem;align-items:start}
 .stage{position:relative;aspect-ratio:8/5;max-height:68vh;margin-top:.55rem;background:#101519}
 canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.box-inspector{position:absolute;right:.55rem;bottom:.55rem;z-index:2;min-width:190px;padding:.6rem .75rem;border:1px solid #52636d;border-radius:.5rem;background:rgba(16,25,33,.94);color:#f7fafc;box-shadow:0 2px 10px #0005;font-size:.82rem;line-height:1.45;pointer-events:none}
+.box-inspector strong{display:block;margin-bottom:.25rem;color:#9ee7dc;font-size:.78rem;letter-spacing:.04em}
+.box-inspector .metric{display:flex;justify-content:space-between;gap:1rem}
+.box-inspector .qc{margin-top:.3rem;padding-top:.3rem;border-top:1px solid #52636d;font-weight:650}
+.box-inspector .qc.warn{color:#ffc18e}
+.box-inspector .muted{color:#c4d0d7;font-size:.74rem}
 fieldset{min-width:0;margin:0;padding:.75rem;border:1px solid #a1b0b8;border-radius:.45rem;background:#fff}
 legend{padding:0 .3rem;font-weight:600}
 .field{display:grid;gap:.2rem;margin-bottom:.65rem}
@@ -70,6 +76,7 @@ p{margin:.5rem 0}
       </div>
       <div class="stage" id="stage">
         <canvas id="view" tabindex="0" aria-label="Ảnh và các box" aria-describedby="canvasHint"></canvas>
+        <aside id="boxInspector" class="box-inspector" hidden aria-live="polite"></aside>
       </div>
       <p id="canvasHint" class="hint">Bấm để chọn box. Kéo vùng trống để vẽ. Kéo trong box để di chuyển. Kéo góc box đã chọn để đổi kích thước. Dùng nút Vẽ box để vẽ chồng lên box khác.</p>
       <p class="hint">Dùng ← hoặc → để đổi frame và + hoặc − để zoom. Hiện box rồi dùng Delete để xóa box đã chọn. Dùng Ctrl+Z hoặc ⌘Z để hoàn tác.</p>
@@ -348,6 +355,7 @@ function show(index) {
   el("stage").style.aspectRatio = frame.width + " / " + frame.height;
   zoom = 1;
   drag = null;
+  el("boxInspector").hidden = true;
   const nextImage = new Image();
   image = nextImage;
   nextImage.onload = () => { if (image === nextImage) paint(); };
@@ -477,9 +485,31 @@ function draggedBox(dragState, point) {
   return {...box, x1: box.x1 + tx, y1: box.y1 + ty, x2: box.x2 + tx, y2: box.y2 + ty};
 }
 
+function updateBoxInspector(point) {
+  const panel = el("boxInspector");
+  if (!visible || !point) { panel.hidden = true; return; }
+  const [x, y] = imagePoint(point);
+  if (x < 0 || y < 0 || x > frame.width || y > frame.height) { panel.hidden = true; return; }
+  const index = smallestBoxAt([x, y]);
+  if (index < 0) { panel.hidden = true; return; }
+  const box = frame.boxes[index];
+  const boxWidth = box.x2 - box.x1;
+  const boxHeight = box.y2 - box.y1;
+  const area = boxWidth * boxHeight;
+  const short = boxHeight < minimumHeight - 1e-9;
+  panel.innerHTML = `<strong>BOX #${index + 1} · ${box.label}</strong>
+    <div class="metric"><span>Chiều rộng</span><b>${boxWidth.toFixed(1)} px</b></div>
+    <div class="metric"><span>Chiều cao</span><b>${boxHeight.toFixed(1)} px</b></div>
+    <div class="metric"><span>Diện tích</span><b>${area.toFixed(1)} px²</b></div>
+    <div class="qc ${short ? "warn" : ""}">${short ? "KHÔNG ĐẠT: chiều cao dưới 16 px" : "ĐẠT kiểm tra chiều cao ≥ 16 px"}</div>
+    <div class="muted">Kích thước tính theo ảnh gốc</div>`;
+  panel.hidden = false;
+}
+
 function pointerMove(event) {
-  if (!drag || drag.id !== event.pointerId) return;
   const point = screenPoint(event);
+  if (!drag || drag.id !== event.pointerId) { updateBoxInspector(point); return; }
+  updateBoxInspector(point);
   const dx = point[0] - drag.start[0], dy = point[1] - drag.start[1];
   if (drag.mode === "pan") {
     offsetX = drag.offsetX + dx;
@@ -684,6 +714,7 @@ function bindControls() {
   el("save").onclick = exportXML;
   canvas.onpointerdown = pointerDown;
   canvas.onpointermove = pointerMove;
+  canvas.onpointerleave = () => { if (!drag) el("boxInspector").hidden = true; };
   canvas.onpointerup = pointerUp;
   canvas.onpointercancel = cancelPointer;
   canvas.onlostpointercapture = cancelPointer;
